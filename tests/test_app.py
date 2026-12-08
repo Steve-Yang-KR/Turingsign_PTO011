@@ -239,8 +239,16 @@ def test_change_password_requires_authenticated_user_and_ui(tmp_path):
         "current_password":"original123","new_password":"different123","confirm_password":"different123"
     }).status_code == 401
     html = c.get("/").text
-    assert 'id="userPasswordPanel"' in html
+    assert 'id="userPasswordPanel"' not in html
+    assert 'id="changePasswordButton"' in html
+    assert 'id="userPasswordDialog"' in html
+    assert 'onclick="openPasswordDialog()"' in html
     assert 'id="currentUserPassword"' in html
     assert 'id="newUserSelfPassword"' in html
     assert 'id="confirmUserSelfPassword"' in html
     assert "async function changeMyPassword()" in html
+    assert "function toggleDialogPassword(" in html
+    assert html.count('onclick="toggleDialogPassword(') == 3
+    assert "dlg.showModal()" in html
+    assert "closePasswordDialog();" in html
+    assert "$('changePasswordButton').classList.toggle('hide',!s.authenticated||isAdmin)" in html
