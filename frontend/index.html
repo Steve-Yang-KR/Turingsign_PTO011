@@ -15,7 +15,7 @@ input,textarea,select{width:100%;padding:10px;margin:5px 0 9px;border-radius:8px
 </style>
 </head>
 <body><div class="wrap">
-<div class="top"><div class="brand"><h1>Turingsign Personal Trust Office <span class="badge">Alpha v0.1.1</span></h1><div class="muted">Multi-Principal Alpha · US/California · private testing</div></div><button id="logout" class="secondary hide" onclick="logout()">Logout</button></div>
+<div class="top"><div class="brand"><h1>Turingsign Personal Trust Office <span class="badge">Alpha v0.1.1</span></h1><div class="muted">Multi-Principal Alpha · US/California · private testing</div></div><div class="row" style="flex:0 0 auto;align-items:center"><a id="simulation" class="secondary hide" href="https://claude.ai/artifact/EVWDAp9weyCuKxVgMBg3qc#pharmacy" target="_blank" rel="noopener noreferrer" style="display:none;padding:9px 12px;border-radius:9px;text-decoration:none;background:#d9e6f2;color:#041018;font-weight:750;margin:4px">Simulation</a><button id="logout" class="secondary hide" onclick="logout()">Logout</button></div></div>
 
 <section id="setup" class="card wide hide"><h2>Initialize Principal #001</h2><p class="muted">Run this once. Use the setup token configured in your environment.</p><div class="row"><div><label>Display name</label><input id="sName" value="Principal #001"></div><div><label>Email</label><input id="sEmail" placeholder="you@example.com"></div></div><label>Setup token</label><input id="sToken" type="password"><label>Alpha password (12+ characters)</label><div class="password-wrap"><input id="sPassword" type="password" autocomplete="new-password"><button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false" onclick="togglePassword('sPassword',this)">Show</button></div><button onclick="setupPrincipal()">Create Principal #001</button><pre id="setupOut"></pre><div id="confirmBox" class="hide"><p><b>Authenticator setup:</b> add the secret below to your authenticator app, then enter a 6-digit code.</p><input id="totpSecret" readonly><input id="totpCode" placeholder="123456"><button onclick="confirmSetup()">Confirm & activate</button></div></section>
 
@@ -91,7 +91,7 @@ async function boot(){
   $('login').classList.toggle('hide',!onAdminRoute||!s.configured||s.authenticated);
   $('testAccount').classList.toggle('hide',onAdminRoute||!s.configured||s.authenticated);
   $('app').classList.toggle('hide',!s.authenticated);
-  $('logout').classList.toggle('hide',!s.authenticated);
+  $('logout').classList.toggle('hide',!s.authenticated);$('simulation').style.display=s.authenticated?'inline-block':'none';
   currentPrincipal=s.principal||null;
   $('inviteAdmin').classList.toggle('hide',!isAdmin);
   if(s.authenticated){
