@@ -130,52 +130,49 @@ def test_admin_remove_permanently_deletes_account(tmp_path):
     assert c.get('/v1/admin/principals').status_code == 200
 
 
-def test_email_signup_without_administrator_approval(tmp_path, monkeypatch):
+def test_admin_creates_user_and_sets_password(tmp_path, monkeypatch):
     monkeypatch.setenv("PTO_ENABLE_TEST_SIGNUP", "1")
     c, app = client(tmp_path)
-    activate(c, app)
-    account = {"username":"person@example.com","display_name":"Person","password":"abcd1234"}
-    assert c.post("/v1/auth/test-signup", json={**account,"username":"person01"}).status_code == 422
-    created = c.post("/v1/auth/test-signup", json=account)
+    secret = activate(c, app)
+    account = {"email":"person@example.com","display_name":"Person","password":"abcd1234"}
+    assert c.post("/v1/auth/test-signup",json={"username":account["email"],"password":"abcd1234"}).status_code == 403
+    assert c.post("/v1/admin/user-accounts",json={**account,"totp_code":"bad"}).status_code == 403
+    short = c.post("/v1/admin/user-accounts",json={**account,"password":"short","totp_code":totp_now(secret)})
+    assert short.status_code == 422
+    created = c.post("/v1/admin/user-accounts",json={**account,"totp_code":totp_now(secret)})
     assert created.status_code == 200, created.text
-    assert c.post("/v1/auth/test-signup", json=account).status_code == 409
-    assert c.post("/v1/auth/test-login", json={"username":account["username"],"password":account["password"]}).status_code == 200
+    pid = created.json()["principal_id"]
+    assert c.post("/v1/admin/user-accounts",json={**account,"totp_code":totp_now(secret)}).status_code == 409
+    row = app.state.db.one("SELECT display_name,email FROM principals WHERE principal_id=:p",{"p":pid})
+    assert row["display_name"] == "Person" and row["email"] == "test:person@example.com"
+    assert c.post("/v1/auth/test-login",json={"username":account["email"],"password":"abcd1234"}).status_code == 200
+    assert c.post(f"/v1/admin/principals/{pid}/password",json={"password":"newPass1234","totp_code":totp_now(secret)}).status_code == 403
+    # Restore administrator session to reset the account password.
+    assert c.post("/v1/login",json={"email":"p@example.com","password":"LongEnoughPassword!","code":totp_now(secret)}).status_code == 200
+    endpoint = f"/v1/admin/principals/{pid}/password"
+    assert c.post(endpoint,json={"password":"newPass1234","totp_code":"bad"}).status_code == 403
+    updated = c.post(endpoint,json={"password":"newPass1234","totp_code":totp_now(secret)})
+    assert updated.status_code == 200, updated.text
+    assert c.post("/v1/auth/test-login",json={"username":account["email"],"password":"abcd1234"}).status_code == 401
+    assert c.post("/v1/auth/test-login",json={"username":account["email"],"password":"newPass1234"}).status_code == 200
     assert app.state.db.one("SELECT principal_id FROM principals WHERE principal_id='principal-001'") is not None
 
 
-def test_eight_character_password_without_approval(tmp_path, monkeypatch):
-    monkeypatch.setenv("PTO_ENABLE_TEST_SIGNUP", "1")
+def test_admin_controls_display_name_and_rejects_admin_password_reset(tmp_path):
     c, app = client(tmp_path)
-    activate(c, app)
-    short = {"username":"user@example.com","display_name":"User","password":"abcdefg"}
-    assert c.post("/v1/auth/test-signup", json=short).status_code == 422
-    created = c.post("/v1/auth/test-signup", json={**short,"password":"abcdefgh"})
-    assert created.status_code == 200, created.text
-    assert c.post("/v1/auth/test-login", json={"username":"p@example.com","password":"LongEnoughPassword!"}).status_code == 401
-
-
-def test_display_name_admin_control(tmp_path, monkeypatch):
-    monkeypatch.setenv("PTO_ENABLE_TEST_SIGNUP", "1")
-    c, app = client(tmp_path)
-    admin_secret = activate(c, app)
-    signup = c.post("/v1/auth/test-signup", json={
-        "username":"nameduser@example.com", "password":"password123",
-        "display_name":"User Controlled Name"
+    secret = activate(c, app)
+    created = c.post("/v1/admin/user-accounts",json={
+        "email":"nameduser@example.com","display_name":"Original Name","password":"password123","totp_code":totp_now(secret)
     })
-    assert signup.status_code == 200, signup.text
-    pid = signup.json()["principal_id"]
-    row = app.state.db.one("SELECT display_name FROM principals WHERE principal_id=:p", {"p":pid})
-    assert row["display_name"] == "Pending administrator assignment"
+    assert created.status_code == 200, created.text
+    pid = created.json()["principal_id"]
     endpoint = f"/v1/admin/principals/{pid}/display-name"
-    invalid = c.post(endpoint, json={"display_name":"Administrator Selected","totp_code":"bad"})
-    assert invalid.status_code == 403
-    updated = c.post(endpoint, json={"display_name":"Administrator Selected","totp_code":totp_now(admin_secret)})
-    assert updated.status_code == 200, updated.text
-    assert app.state.db.one("SELECT display_name FROM principals WHERE principal_id=:p", {"p":pid})["display_name"] == "Administrator Selected"
-    assert c.post("/v1/admin/principals/principal-001/display-name",json={"display_name":"Changed Admin","totp_code":totp_now(admin_secret)}).status_code == 403
-    c.post("/v1/auth/test-login", json={"username":"nameduser@example.com","password":"password123"})
-    assert c.post(endpoint,json={"display_name":"Unauthorized Name","totp_code":totp_now(admin_secret)}).status_code == 403
-    assert app.state.db.one("SELECT display_name FROM principals WHERE principal_id=:p", {"p":pid})["display_name"] == "Administrator Selected"
+    assert c.post(endpoint,json={"display_name":"Administrator Selected","totp_code":"bad"}).status_code == 403
+    assert c.post(endpoint,json={"display_name":"Administrator Selected","totp_code":totp_now(secret)}).status_code == 200
+    assert app.state.db.one("SELECT display_name FROM principals WHERE principal_id=:p",{"p":pid})["display_name"] == "Administrator Selected"
+    assert c.post("/v1/admin/principals/principal-001/password",json={"password":"ChangedAdminPassword","totp_code":totp_now(secret)}).status_code == 403
+    c.post("/v1/auth/test-login",json={"username":"nameduser@example.com","password":"password123"})
+    assert c.post(endpoint,json={"display_name":"Unauthorized Name","totp_code":totp_now(secret)}).status_code == 403
 
 
 def test_user_home_and_admin_login_routes(tmp_path):
@@ -194,7 +191,9 @@ def test_user_home_and_admin_login_routes(tmp_path):
     assert "$('login').classList.toggle('hide',!onAdminRoute" in html
     assert "$('testAccount').classList.toggle('hide',onAdminRoute" in html
     assert 'Administrator Sign In' in admin.text
-    assert 'User Account — Sign Up or Log In' in home.text
+    assert 'User Account — Sign In' in home.text
+    assert 'Create user account</button>' not in home.text
+    assert 'Create User Account' in admin.text
     activate(c, app)
     assert c.get("/").status_code == 200
     assert c.get("/admin").status_code == 200

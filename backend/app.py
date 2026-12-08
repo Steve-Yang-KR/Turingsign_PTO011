@@ -54,6 +54,16 @@ class ApproveUserEmail(BaseModel):
     email: str = Field(min_length=6, max_length=254, pattern=r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
     totp_code: str
 
+class AdminCreateUserAccount(BaseModel):
+    email: str = Field(min_length=6, max_length=254, pattern=r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+    display_name: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=8, max_length=256)
+    totp_code: str
+
+class AdminSetUserPassword(BaseModel):
+    password: str = Field(min_length=8, max_length=256)
+    totp_code: str
+
 class AdminSetDisplayName(BaseModel):
     display_name: str = Field(min_length=2, max_length=120)
     totp_code: str
@@ -470,6 +480,47 @@ def create_app(database_url: Optional[str] = None, data_dir: Optional[Path] = No
             raise HTTPException(403, "Administrator only")
         return db.all("SELECT email,approved_at,claimed_principal_id FROM approved_signup_emails ORDER BY approved_at DESC")
 
+    @app.post("/v1/admin/user-accounts")
+    def admin_create_user_account(req: AdminCreateUserAccount,
+                                  principal: Dict[str, Any] = Depends(principal_from_session)):
+        if principal["principal_id"] != "principal-001":
+            raise HTTPException(403, "Administrator only")
+        if not verify_totp(principal["totp_secret"], req.totp_code):
+            raise HTTPException(403, "Fresh administrator OTP required")
+        email = req.email.strip().lower()
+        name = req.display_name.strip()
+        if len(name) < 2:
+            raise HTTPException(422, "Display Name must be at least 2 characters")
+        pid = f"principal-{uuid.uuid4().hex[:16]}"
+        from sqlalchemy import text as sql_text
+        with db.engine.begin() as conn:
+            existing = conn.execute(sql_text("SELECT principal_id FROM principals WHERE lower(email) IN (:e,:legacy)"),
+                                    {"e": email, "legacy": "test:" + email}).first()
+            if existing:
+                raise HTTPException(409, "User Account already exists")
+            conn.execute(sql_text("INSERT INTO principals(principal_id,display_name,email,password_hash,totp_secret,is_active,created_at) VALUES (:p,:n,:e,:h,:s,1,:t)"),
+                         {"p": pid, "n": name, "e": "test:" + email,
+                          "h": passwords.hash(req.password, min_length=8),
+                          "s": generate_totp_secret(), "t": utcnow()})
+        provision_principal(pid, name)
+        return {"status": "created", "principal_id": pid, "email": email, "display_name": name}
+
+    @app.post("/v1/admin/principals/{target_id}/password")
+    def admin_set_user_password(target_id: str, req: AdminSetUserPassword,
+                                principal: Dict[str, Any] = Depends(principal_from_session)):
+        if principal["principal_id"] != "principal-001" or target_id == "principal-001":
+            raise HTTPException(403, "Administrator only")
+        if not verify_totp(principal["totp_secret"], req.totp_code):
+            raise HTTPException(403, "Fresh administrator OTP required")
+        password_hash = passwords.hash(req.password, min_length=8)
+        from sqlalchemy import text as sql_text
+        with db.engine.begin() as conn:
+            updated = conn.execute(sql_text("UPDATE principals SET password_hash=:h WHERE principal_id=:p AND lower(email) LIKE :prefix"),
+                                   {"h": password_hash, "p": target_id, "prefix": "test:%"})
+            if updated.rowcount != 1:
+                raise HTTPException(404, "User Account not found")
+        return {"status": "password_updated", "principal_id": target_id}
+
     @app.post("/v1/admin/principals/{target_id}/display-name")
     def set_principal_display_name(target_id: str, req: AdminSetDisplayName,
                                    principal: Dict[str, Any] = Depends(principal_from_session)):
@@ -607,28 +658,12 @@ def create_app(database_url: Optional[str] = None, data_dir: Optional[Path] = No
 
 
     @app.post("/v1/auth/test-signup")
-    def test_signup(req: TestSignupRequest):
-        if os.getenv("PTO_ENABLE_TEST_SIGNUP", "0") != "1":
-            raise HTTPException(404, "Test signup disabled")
-        # Keep existing test-prefixed IDs compatible without changing the database schema.
-        username = "test:" + req.username.strip().lower()
-        from sqlalchemy import text as sql_text
-        pid = f"principal-{uuid.uuid4().hex[:16]}"
-        initial_display_name = "Pending administrator assignment"
-        with db.engine.begin() as conn:
-            existing = conn.execute(sql_text("SELECT principal_id FROM principals WHERE lower(email)=:e"), {"e": username}).first()
-            if existing:
-                raise HTTPException(409, "User ID already exists")
-            conn.execute(sql_text("INSERT INTO principals(principal_id,display_name,email,password_hash,totp_secret,is_active,created_at) VALUES (:p,:n,:e,:h,:s,1,:t)"),
-                {"p": pid, "n": initial_display_name, "e": username, "h": passwords.hash(req.password, min_length=8),
-                 "s": generate_totp_secret(), "t": utcnow()})
-        provision_principal(pid, initial_display_name)
-        return {"status": "registered", "principal_id": pid}
+    def test_signup_disabled():
+        # User credentials are provisioned exclusively by Principal #001.
+        raise HTTPException(403, "Contact your administrator to create a User Account")
 
     @app.post("/v1/auth/test-login")
     def test_password_login(req: TestPasswordLogin, response: Response):
-        if os.getenv("PTO_ENABLE_TEST_SIGNUP", "0") != "1":
-            raise HTTPException(404, "Test login disabled")
         principal = db.one("SELECT * FROM principals WHERE lower(email)=:e AND is_active=1", {"e": "test:" + req.username.strip().lower()})
         if not principal or principal["principal_id"] == "principal-001" or not passwords.verify(principal["password_hash"], req.password):
             raise HTTPException(401, "Invalid credentials")
