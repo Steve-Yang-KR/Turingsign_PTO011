@@ -198,3 +198,12 @@ def test_user_home_and_admin_login_routes(tmp_path):
     assert c.get("/").status_code == 200
     assert c.get("/admin").status_code == 200
     assert c.get("/v1/status").json()["authenticated"] is True
+
+
+def test_simulation_button_on_home(tmp_path):
+    c, app = client(tmp_path)
+    html = c.get('/').text
+    assert 'id="simulation"' in html
+    assert 'target="_blank"' in html
+    assert 'rel="noopener noreferrer"' in html
+    assert 'id="logout"' in html
