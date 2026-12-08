@@ -176,3 +176,26 @@ def test_display_name_admin_control(tmp_path, monkeypatch):
     c.post("/v1/auth/test-login", json={"username":"nameduser@example.com","password":"password123"})
     assert c.post(endpoint,json={"display_name":"Unauthorized Name","totp_code":totp_now(admin_secret)}).status_code == 403
     assert app.state.db.one("SELECT display_name FROM principals WHERE principal_id=:p", {"p":pid})["display_name"] == "Administrator Selected"
+
+
+def test_user_home_and_admin_login_routes(tmp_path):
+    c, app = client(tmp_path)
+    home = c.get("/")
+    admin = c.get("/admin")
+    admin_slash = c.get("/admin/")
+    assert home.status_code == 200
+    assert admin.status_code == 200
+    assert admin_slash.status_code == 200
+    html = home.text
+    assert 'id="testAccount"' in html
+    assert 'id="login"' in html
+    assert 'id="setupNotice"' in html
+    assert "['/admin','/admin/'].includes(window.location.pathname)" in html
+    assert "$('login').classList.toggle('hide',!onAdminRoute" in html
+    assert "$('testAccount').classList.toggle('hide',onAdminRoute" in html
+    assert 'Administrator Sign In' in admin.text
+    assert 'User Account — Sign Up or Log In' in home.text
+    activate(c, app)
+    assert c.get("/").status_code == 200
+    assert c.get("/admin").status_code == 200
+    assert c.get("/v1/status").json()["authenticated"] is True
