@@ -12,10 +12,11 @@ button{padding:9px 12px;border-radius:9px;border:0;cursor:pointer;margin:4px;bac
 input,textarea,select{width:100%;padding:10px;margin:5px 0 9px;border-radius:8px;border:1px solid var(--line);background:#081825;color:var(--text)}textarea{min-height:90px}pre{white-space:pre-wrap;background:#041018;padding:12px;border-radius:9px;overflow:auto;max-height:420px}.badge{display:inline-block;padding:4px 9px;border-radius:999px;background:#0b1f2e;margin:3px}.hide{display:none}.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}.decision{font-weight:800}.AUTO{color:var(--green)}.NOTIFY{color:var(--cyan)}.APPROVE{color:var(--amber)}.DENY,.QUARANTINE{color:var(--red)}table{width:100%;border-collapse:collapse}td,th{padding:7px;border-bottom:1px solid var(--line);text-align:left;font-size:14px}.small{font-size:12px}
 @media(max-width:850px){.grid{grid-template-columns:1fr}.wide,.half{grid-column:1}}
 .password-wrap{position:relative}.password-wrap input{padding-right:78px}.password-toggle{position:absolute;right:6px;top:5px;min-width:62px;margin:0;padding:7px 9px;background:#d9e6f2;color:#041018;border-radius:7px}.password-toggle:focus-visible{outline:2px solid #4bd6be;outline-offset:2px}
+dialog#userPasswordDialog{width:min(94vw,480px);max-height:90vh;overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:0;box-shadow:0 20px 70px #0009}dialog#userPasswordDialog::backdrop{background:#000a}.dialog-content{padding:22px}.dialog-header,.dialog-actions{display:flex;align-items:center;justify-content:space-between;gap:12px}.dialog-header h2{margin:0 0 12px}.dialog-actions{justify-content:flex-end;margin-top:12px}
 </style>
 </head>
 <body><div class="wrap">
-<div class="top"><div class="brand"><h1>Turingsign Personal Trust Office <span class="badge">Alpha v0.1.1</span></h1><div class="muted">Multi-Principal Alpha · US/California · private testing</div></div><div class="row" style="flex:0 0 auto;align-items:center"><a id="simulation" class="secondary hide" href="https://claude.ai/artifact/EVWDAp9weyCuKxVgMBg3qc#pharmacy" target="_blank" rel="noopener noreferrer" style="display:none;padding:9px 12px;border-radius:9px;text-decoration:none;background:#d9e6f2;color:#041018;font-weight:750;margin:4px">Simulation</a><button id="logout" class="secondary hide" onclick="logout()">Logout</button></div></div>
+<div class="top"><div class="brand"><h1>Turingsign Personal Trust Office <span class="badge">Alpha v0.1.1</span></h1><div class="muted">Multi-Principal Alpha · US/California · private testing</div></div><div class="row" style="flex:0 0 auto;align-items:center"><a id="simulation" class="secondary hide" href="https://claude.ai/artifact/EVWDAp9weyCuKxVgMBg3qc#pharmacy" target="_blank" rel="noopener noreferrer" style="display:none;padding:9px 12px;border-radius:9px;text-decoration:none;background:#d9e6f2;color:#041018;font-weight:750;margin:4px">Simulation</a><button id="changePasswordButton" class="secondary hide" onclick="openPasswordDialog()">Change Password</button><button id="logout" class="secondary hide" onclick="logout()">Logout</button></div></div>
 
 <section id="setup" class="card wide hide"><h2>Initialize Principal #001</h2><p class="muted">Run this once. Use the setup token configured in your environment.</p><div class="row"><div><label>Display name</label><input id="sName" value="Principal #001"></div><div><label>Email</label><input id="sEmail" placeholder="you@example.com"></div></div><label>Setup token</label><input id="sToken" type="password"><label>Alpha password (12+ characters)</label><div class="password-wrap"><input id="sPassword" type="password" autocomplete="new-password"><button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false" onclick="togglePassword('sPassword',this)">Show</button></div><button onclick="setupPrincipal()">Create Principal #001</button><pre id="setupOut"></pre><div id="confirmBox" class="hide"><p><b>Authenticator setup:</b> add the secret below to your authenticator app, then enter a 6-digit code.</p><input id="totpSecret" readonly><input id="totpCode" placeholder="123456"><button onclick="confirmSetup()">Confirm & activate</button></div></section>
 
@@ -32,20 +33,23 @@ input,textarea,select{width:100%;padding:10px;margin:5px 0 9px;border-radius:8px
 <div id="inviteMfa" class="hide"><p>Register this secret in your Authenticator. Store it securely.</p>
 <div><img id="inviteQr" alt="Authenticator setup QR code" width="220" height="220" style="background:white;padding:12px;border-radius:12px;max-width:100%"><p class="muted small">Scan using Google Authenticator or Microsoft Authenticator. Do not share this QR code.</p></div><label>Manual secret key</label><input id="inviteSecret" readonly autocomplete="off"><label>Authenticator code</label><input id="inviteCode" inputmode="numeric">
 <button onclick="confirmInvite()">Confirm MFA & activate</button></div><pre id="inviteOut"></pre></section>
+<dialog id="userPasswordDialog" aria-labelledby="userPasswordTitle" aria-modal="true">
+<div class="dialog-content">
+<div class="dialog-header"><h2 id="userPasswordTitle">Change Password</h2><button type="button" class="secondary" onclick="closePasswordDialog()" aria-label="Close dialog">Close</button></div>
+<p class="muted">Enter your current password and choose a new password (minimum 8 characters).</p>
+<form method="dialog" onsubmit="event.preventDefault();changeMyPassword()">
+<label for="currentUserPassword">Current Password</label>
+<div class="password-wrap"><input id="currentUserPassword" type="password" autocomplete="current-password" required><button type="button" class="password-toggle" aria-label="Show current password" aria-pressed="false" onclick="toggleDialogPassword('currentUserPassword',this)">Show</button></div>
+<label for="newUserSelfPassword">New Password (8 characters minimum)</label>
+<div class="password-wrap"><input id="newUserSelfPassword" type="password" minlength="8" maxlength="256" autocomplete="new-password" required><button type="button" class="password-toggle" aria-label="Show new password" aria-pressed="false" onclick="toggleDialogPassword('newUserSelfPassword',this)">Show</button></div>
+<label for="confirmUserSelfPassword">Confirm New Password</label>
+<div class="password-wrap"><input id="confirmUserSelfPassword" type="password" minlength="8" maxlength="256" autocomplete="new-password" required><button type="button" class="password-toggle" aria-label="Show confirm new password" aria-pressed="false" onclick="toggleDialogPassword('confirmUserSelfPassword',this)">Show</button></div>
+<div class="dialog-actions"><button type="button" class="secondary" onclick="closePasswordDialog()">Cancel</button><button type="submit">Save New Password</button></div>
+<pre id="userPasswordOut" role="status" aria-live="polite"></pre>
+</form></div></dialog>
+
 <section id="app" class="hide">
 <div class="grid">
-<div id="userPasswordPanel" class="card wide hide">
-<h2>Change Password</h2>
-<p class="muted">Enter your current password and choose a new password with at least 8 characters.</p>
-<label for="currentUserPassword">Current Password</label>
-<input id="currentUserPassword" type="password" autocomplete="current-password">
-<label for="newUserSelfPassword">New Password (8 characters minimum)</label>
-<input id="newUserSelfPassword" type="password" minlength="8" maxlength="256" autocomplete="new-password">
-<label for="confirmUserSelfPassword">Confirm New Password</label>
-<input id="confirmUserSelfPassword" type="password" minlength="8" maxlength="256" autocomplete="new-password">
-<button onclick="changeMyPassword()">Change Password</button>
-<pre id="userPasswordOut" role="status" aria-live="polite"></pre>
-</div>
 <div class="card wide"><h2>Authority Console</h2><div id="inviteAdmin" class="hide"><h3>Invite Principal</h3><label>Email</label><input id="inviteEmail" type="email" placeholder="new.user@example.com"><label>Fresh Authenticator code</label><input id="inviteAdminCode" inputmode="numeric"><button onclick="createInvitation()">Generate 24-hour invitation</button><pre id="inviteAdminOut"></pre><h3>Create User Account</h3><p class="muted small">Only the administrator can create user accounts and assign their initial passwords.</p><label>User email</label><input id="newUserEmail" type="email" placeholder="user@example.com"><label>Display Name</label><input id="newUserName" placeholder="User name"><label>Initial Password (8 characters minimum)</label><input id="newUserPassword" type="password" minlength="8" maxlength="256" autocomplete="new-password"><label>Administrator Authenticator code</label><input id="newUserTotp" inputmode="numeric" autocomplete="one-time-code"><button onclick="createAdminUser()">Create User Account</button><pre id="newUserOut"></pre><h3>Manage Principals</h3><p class="muted small">Permanently delete a test Principal and their data. This cannot be undone.</p><button class="secondary" onclick="loadAdminPrincipals()">Refresh users</button><div id="adminPrincipalList"></div><pre id="adminPrincipalOut"></pre></div><div id="principalLine" class="muted"></div><div id="policyLine"></div></div>
 <div class="card"><h3>Financial Agent</h3><button onclick="runAction('financial-agent-001','financial','analyze_accounts')">Analyze accounts</button><button onclick="runAction('financial-agent-001','financial','pay_recurring_bill',420,{approved_payee:true})">Pay approved $420</button><button class="warn" onclick="runAction('financial-agent-001','financial','pay_new_beneficiary',700,{})">New payee $700</button><button class="danger" onclick="runAction('financial-agent-001','financial','execute_investment',1000,{})">Execute investment</button></div>
 <div class="card"><h3>Health Agent</h3><button onclick="runAction('health-agent-001','health','organize_records')">Organize records</button><button onclick="runAction('health-agent-001','health','schedule_appointment')">Schedule appointment</button><button class="warn" onclick="runAction('health-agent-001','health','share_record_new_party')">Share with new party</button><button class="danger" onclick="runAction('health-agent-001','health','medication_change')">Change medication</button></div>
@@ -106,7 +110,8 @@ async function boot(){
   $('logout').classList.toggle('hide',!s.authenticated);$('simulation').style.display=s.authenticated?'inline-block':'none';
   currentPrincipal=s.principal||null;
   $('inviteAdmin').classList.toggle('hide',!isAdmin);
-  $('userPasswordPanel').classList.toggle('hide',!s.authenticated||isAdmin);
+  $('changePasswordButton').classList.toggle('hide',!s.authenticated||isAdmin);
+  if((!s.authenticated||isAdmin)&&$('userPasswordDialog').open)closePasswordDialog();
   if(s.authenticated){
     if(isAdmin)await loadAdminPrincipals();
     $('principalLine').textContent=`${s.principal.display_name} · ${s.principal.email}`;
@@ -120,6 +125,23 @@ async function verifyEmailLogin(){try{await api('/v1/auth/email/verify',{method:
 async function sendActivation(){try{const d=await api('/v1/principals/email-activate',{method:'POST',body:JSON.stringify({email:$('activationEmail').value,password:$('activationPassword').value})});$('activationOut').textContent=d.status}catch(e){$('activationOut').textContent=e.message}}
 async function confirmActivation(){try{const d=await api('/v1/principals/email-activate/confirm',{method:'POST',body:JSON.stringify({email:$('activationEmail').value,password:$('activationPassword').value,code:$('activationCode').value})});$('activationOut').textContent='Account activated. You can now sign in.'}catch(e){$('activationOut').textContent=e.message}}
 async function login(){try{await api('/v1/login',{method:'POST',body:JSON.stringify({email:$('lEmail').value,password:$('lPassword').value,code:$('lCode').value})});$('loginOut').textContent='Signed in.';await boot()}catch(e){$('loginOut').textContent=e.message}}
+function openPasswordDialog(){
+  const dlg=$('userPasswordDialog');
+  ['currentUserPassword','newUserSelfPassword','confirmUserSelfPassword'].forEach(id=>{const input=$(id);input.value='';input.type='password';const toggle=input.parentElement.querySelector('.password-toggle');toggle.textContent='Show';toggle.setAttribute('aria-label','Show '+id.replace(/([A-Z])/g,' $1').toLowerCase());toggle.setAttribute('aria-pressed','false');});
+  $('userPasswordOut').textContent='';
+  dlg.showModal();
+  $('currentUserPassword').focus();
+}
+function closePasswordDialog(){
+  const dlg=$('userPasswordDialog');if(dlg.open)dlg.close();
+  ['currentUserPassword','newUserSelfPassword','confirmUserSelfPassword'].forEach(id=>{$(id).value='';});
+}
+function toggleDialogPassword(id,button){
+  const field=$(id);const show=field.type==='password';
+  field.type=show?'text':'password';button.textContent=show?'Hide':'Show';
+  button.setAttribute('aria-label',(show?'Hide ':'Show ')+id.replace(/([A-Z])/g,' $1').toLowerCase());
+  button.setAttribute('aria-pressed',String(show));
+}
 async function changeMyPassword(){
   const current=$('currentUserPassword').value;
   const next=$('newUserSelfPassword').value;
@@ -133,6 +155,7 @@ async function changeMyPassword(){
     $('currentUserPassword').value='';
     $('newUserSelfPassword').value='';
     $('confirmUserSelfPassword').value='';
+    closePasswordDialog();
     await api('/v1/logout',{method:'POST',body:'{}'});
     await boot();
     $('testAccountOut').textContent='Password changed. Sign in with your new password.';
