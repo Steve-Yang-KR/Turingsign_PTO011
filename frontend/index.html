@@ -34,6 +34,18 @@ input,textarea,select{width:100%;padding:10px;margin:5px 0 9px;border-radius:8px
 <button onclick="confirmInvite()">Confirm MFA & activate</button></div><pre id="inviteOut"></pre></section>
 <section id="app" class="hide">
 <div class="grid">
+<div id="userPasswordPanel" class="card wide hide">
+<h2>Change Password</h2>
+<p class="muted">Enter your current password and choose a new password with at least 8 characters.</p>
+<label for="currentUserPassword">Current Password</label>
+<input id="currentUserPassword" type="password" autocomplete="current-password">
+<label for="newUserSelfPassword">New Password (8 characters minimum)</label>
+<input id="newUserSelfPassword" type="password" minlength="8" maxlength="256" autocomplete="new-password">
+<label for="confirmUserSelfPassword">Confirm New Password</label>
+<input id="confirmUserSelfPassword" type="password" minlength="8" maxlength="256" autocomplete="new-password">
+<button onclick="changeMyPassword()">Change Password</button>
+<pre id="userPasswordOut" role="status" aria-live="polite"></pre>
+</div>
 <div class="card wide"><h2>Authority Console</h2><div id="inviteAdmin" class="hide"><h3>Invite Principal</h3><label>Email</label><input id="inviteEmail" type="email" placeholder="new.user@example.com"><label>Fresh Authenticator code</label><input id="inviteAdminCode" inputmode="numeric"><button onclick="createInvitation()">Generate 24-hour invitation</button><pre id="inviteAdminOut"></pre><h3>Create User Account</h3><p class="muted small">Only the administrator can create user accounts and assign their initial passwords.</p><label>User email</label><input id="newUserEmail" type="email" placeholder="user@example.com"><label>Display Name</label><input id="newUserName" placeholder="User name"><label>Initial Password (8 characters minimum)</label><input id="newUserPassword" type="password" minlength="8" maxlength="256" autocomplete="new-password"><label>Administrator Authenticator code</label><input id="newUserTotp" inputmode="numeric" autocomplete="one-time-code"><button onclick="createAdminUser()">Create User Account</button><pre id="newUserOut"></pre><h3>Manage Principals</h3><p class="muted small">Permanently delete a test Principal and their data. This cannot be undone.</p><button class="secondary" onclick="loadAdminPrincipals()">Refresh users</button><div id="adminPrincipalList"></div><pre id="adminPrincipalOut"></pre></div><div id="principalLine" class="muted"></div><div id="policyLine"></div></div>
 <div class="card"><h3>Financial Agent</h3><button onclick="runAction('financial-agent-001','financial','analyze_accounts')">Analyze accounts</button><button onclick="runAction('financial-agent-001','financial','pay_recurring_bill',420,{approved_payee:true})">Pay approved $420</button><button class="warn" onclick="runAction('financial-agent-001','financial','pay_new_beneficiary',700,{})">New payee $700</button><button class="danger" onclick="runAction('financial-agent-001','financial','execute_investment',1000,{})">Execute investment</button></div>
 <div class="card"><h3>Health Agent</h3><button onclick="runAction('health-agent-001','health','organize_records')">Organize records</button><button onclick="runAction('health-agent-001','health','schedule_appointment')">Schedule appointment</button><button class="warn" onclick="runAction('health-agent-001','health','share_record_new_party')">Share with new party</button><button class="danger" onclick="runAction('health-agent-001','health','medication_change')">Change medication</button></div>
@@ -94,6 +106,7 @@ async function boot(){
   $('logout').classList.toggle('hide',!s.authenticated);$('simulation').style.display=s.authenticated?'inline-block':'none';
   currentPrincipal=s.principal||null;
   $('inviteAdmin').classList.toggle('hide',!isAdmin);
+  $('userPasswordPanel').classList.toggle('hide',!s.authenticated||isAdmin);
   if(s.authenticated){
     if(isAdmin)await loadAdminPrincipals();
     $('principalLine').textContent=`${s.principal.display_name} · ${s.principal.email}`;
@@ -107,6 +120,29 @@ async function verifyEmailLogin(){try{await api('/v1/auth/email/verify',{method:
 async function sendActivation(){try{const d=await api('/v1/principals/email-activate',{method:'POST',body:JSON.stringify({email:$('activationEmail').value,password:$('activationPassword').value})});$('activationOut').textContent=d.status}catch(e){$('activationOut').textContent=e.message}}
 async function confirmActivation(){try{const d=await api('/v1/principals/email-activate/confirm',{method:'POST',body:JSON.stringify({email:$('activationEmail').value,password:$('activationPassword').value,code:$('activationCode').value})});$('activationOut').textContent='Account activated. You can now sign in.'}catch(e){$('activationOut').textContent=e.message}}
 async function login(){try{await api('/v1/login',{method:'POST',body:JSON.stringify({email:$('lEmail').value,password:$('lPassword').value,code:$('lCode').value})});$('loginOut').textContent='Signed in.';await boot()}catch(e){$('loginOut').textContent=e.message}}
+async function changeMyPassword(){
+  const current=$('currentUserPassword').value;
+  const next=$('newUserSelfPassword').value;
+  const confirm=$('confirmUserSelfPassword').value;
+  const out=$('userPasswordOut');
+  if(next.length<8){out.textContent='New password must be at least 8 characters.';return;}
+  if(next!==confirm){out.textContent='New passwords do not match.';return;}
+  if(current===next){out.textContent='Choose a different password.';return;}
+  try{
+    await api('/v1/user/password',{method:'POST',body:JSON.stringify({current_password:current,new_password:next,confirm_password:confirm})});
+    $('currentUserPassword').value='';
+    $('newUserSelfPassword').value='';
+    $('confirmUserSelfPassword').value='';
+    await api('/v1/logout',{method:'POST',body:'{}'});
+    await boot();
+    $('testAccountOut').textContent='Password changed. Sign in with your new password.';
+  }catch(e){
+    out.textContent=e.message;
+    $('currentUserPassword').value='';
+    $('newUserSelfPassword').value='';
+    $('confirmUserSelfPassword').value='';
+  }
+}
 async function logout(){await api('/v1/logout',{method:'POST',body:'{}'});await boot()}
 async function refreshAll(){await loadAgents();await Promise.all([loadPolicy(),loadApprovals(),loadEvents(),loadVault()])}
 async function runAction(agent_id,domain,action,amount=null,attributes={}){try{const d=await api('/v1/action-intents',{method:'POST',body:JSON.stringify({principal_id:currentPrincipal.principal_id,agent_id:agentsByDomain[domain],domain,action,amount,currency:'USD',jurisdiction:'US-CA',attributes})});$('decisionHeadline').innerHTML=`<span class="decision ${d.decision}">${d.decision}</span> — ${d.reason}`;$('actionOut').textContent=JSON.stringify(d,null,2);await Promise.all([loadApprovals(),loadEvents()])}catch(e){$('actionOut').textContent=e.message}}

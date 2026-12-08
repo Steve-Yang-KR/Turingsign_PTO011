@@ -207,3 +207,40 @@ def test_simulation_button_on_home(tmp_path):
     assert 'target="_blank"' in html
     assert 'rel="noopener noreferrer"' in html
     assert 'id="logout"' in html
+
+
+def test_user_can_change_own_password(tmp_path):
+    c, app = client(tmp_path)
+    secret = activate(c, app)
+    created = c.post("/v1/admin/user-accounts",json={
+        "email":"changeme@example.com","display_name":"Password User",
+        "password":"original123","totp_code":totp_now(secret)
+    })
+    assert created.status_code == 200, created.text
+    endpoint = "/v1/user/password"
+    payload = {"current_password":"original123","new_password":"newsecure123","confirm_password":"newsecure123"}
+    assert c.post(endpoint,json=payload).status_code == 403  # Administrator session cannot change this way
+    assert c.post("/v1/auth/test-login",json={"username":"changeme@example.com","password":"original123"}).status_code == 200
+    assert c.post(endpoint,json={**payload,"current_password":"wrong-password"}).status_code == 403
+    assert c.post(endpoint,json={**payload,"new_password":"short","confirm_password":"short"}).status_code == 422
+    assert c.post(endpoint,json={**payload,"confirm_password":"different123"}).status_code == 422
+    assert c.post(endpoint,json={**payload,"new_password":"original123","confirm_password":"original123"}).status_code == 422
+    changed = c.post(endpoint,json=payload)
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["status"] == "password_changed"
+    assert c.post("/v1/auth/test-login",json={"username":"changeme@example.com","password":"original123"}).status_code == 401
+    assert c.post("/v1/auth/test-login",json={"username":"changeme@example.com","password":"newsecure123"}).status_code == 200
+    assert app.state.db.one("SELECT principal_id FROM principals WHERE principal_id='principal-001'") is not None
+
+
+def test_change_password_requires_authenticated_user_and_ui(tmp_path):
+    c, app = client(tmp_path)
+    assert c.post("/v1/user/password",json={
+        "current_password":"original123","new_password":"different123","confirm_password":"different123"
+    }).status_code == 401
+    html = c.get("/").text
+    assert 'id="userPasswordPanel"' in html
+    assert 'id="currentUserPassword"' in html
+    assert 'id="newUserSelfPassword"' in html
+    assert 'id="confirmUserSelfPassword"' in html
+    assert "async function changeMyPassword()" in html

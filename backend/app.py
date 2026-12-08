@@ -60,6 +60,11 @@ class AdminCreateUserAccount(BaseModel):
     password: str = Field(min_length=8, max_length=256)
     totp_code: str
 
+class UserChangePassword(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=256)
+    confirm_password: str
+
 class AdminSetUserPassword(BaseModel):
     password: str = Field(min_length=8, max_length=256)
     totp_code: str
@@ -504,6 +509,27 @@ def create_app(database_url: Optional[str] = None, data_dir: Optional[Path] = No
                           "s": generate_totp_secret(), "t": utcnow()})
         provision_principal(pid, name)
         return {"status": "created", "principal_id": pid, "email": email, "display_name": name}
+
+    @app.post("/v1/user/password")
+    def change_user_password(req: UserChangePassword,
+                             principal: Dict[str, Any] = Depends(principal_from_session)):
+        if principal["principal_id"] == "principal-001" or not principal["email"].lower().startswith("test:"):
+            raise HTTPException(403, "User Account only")
+        if not passwords.verify(principal["password_hash"], req.current_password):
+            raise HTTPException(403, "Current password is incorrect")
+        if req.new_password != req.confirm_password:
+            raise HTTPException(422, "New passwords do not match")
+        if req.current_password == req.new_password:
+            raise HTTPException(422, "New password must differ from current password")
+        password_hash = passwords.hash(req.new_password, min_length=8)
+        # Update only if credentials have not changed since this request was authenticated.
+        from sqlalchemy import text as sql_text
+        with db.engine.begin() as conn:
+            updated = conn.execute(sql_text("UPDATE principals SET password_hash=:h WHERE principal_id=:p AND password_hash=:old"),
+                                   {"h": password_hash, "p": principal["principal_id"], "old": principal["password_hash"]})
+            if updated.rowcount != 1:
+                raise HTTPException(409, "Password changed elsewhere; please sign in again")
+        return {"status": "password_changed"}
 
     @app.post("/v1/admin/principals/{target_id}/password")
     def admin_set_user_password(target_id: str, req: AdminSetUserPassword,
