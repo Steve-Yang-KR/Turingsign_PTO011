@@ -44,7 +44,6 @@ class SetupRequest(BaseModel):
 
 class TestSignupRequest(BaseModel):
     username: str = Field(min_length=6, max_length=254, pattern=r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
-    display_name: str = Field(min_length=2, max_length=120)
     password: str = Field(min_length=8, max_length=256)
 
 class TestPasswordLogin(BaseModel):
@@ -53,6 +52,10 @@ class TestPasswordLogin(BaseModel):
 
 class ApproveUserEmail(BaseModel):
     email: str = Field(min_length=6, max_length=254, pattern=r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+    totp_code: str
+
+class AdminSetDisplayName(BaseModel):
+    display_name: str = Field(min_length=2, max_length=120)
     totp_code: str
 
 class AdminRemovePrincipal(BaseModel):
@@ -462,6 +465,24 @@ def create_app(database_url: Optional[str] = None, data_dir: Optional[Path] = No
             raise HTTPException(403, "Administrator only")
         return db.all("SELECT email,approved_at,claimed_principal_id FROM approved_signup_emails ORDER BY approved_at DESC")
 
+    @app.post("/v1/admin/principals/{target_id}/display-name")
+    def set_principal_display_name(target_id: str, req: AdminSetDisplayName,
+                                   principal: Dict[str, Any] = Depends(principal_from_session)):
+        if principal["principal_id"] != "principal-001" or target_id == "principal-001":
+            raise HTTPException(403, "Administrator only")
+        if not verify_totp(principal["totp_secret"], req.totp_code):
+            raise HTTPException(403, "Fresh administrator OTP required")
+        name = req.display_name.strip()
+        if len(name) < 2:
+            raise HTTPException(422, "Display name must be at least 2 characters")
+        from sqlalchemy import text as sql_text
+        with db.engine.begin() as conn:
+            updated = conn.execute(sql_text("UPDATE principals SET display_name=:n WHERE principal_id=:p"),
+                                   {"n": name, "p": target_id})
+            if updated.rowcount != 1:
+                raise HTTPException(404, "Principal not found")
+        return {"principal_id": target_id, "display_name": name}
+
     @app.get("/v1/admin/principals")
     def list_principals(principal: Dict[str, Any] = Depends(principal_from_session)):
         if principal["principal_id"] != "principal-001":
@@ -588,14 +609,15 @@ def create_app(database_url: Optional[str] = None, data_dir: Optional[Path] = No
         username = "test:" + req.username.strip().lower()
         from sqlalchemy import text as sql_text
         pid = f"principal-{uuid.uuid4().hex[:16]}"
+        initial_display_name = "Pending administrator assignment"
         with db.engine.begin() as conn:
             existing = conn.execute(sql_text("SELECT principal_id FROM principals WHERE lower(email)=:e"), {"e": username}).first()
             if existing:
                 raise HTTPException(409, "User ID already exists")
             conn.execute(sql_text("INSERT INTO principals(principal_id,display_name,email,password_hash,totp_secret,is_active,created_at) VALUES (:p,:n,:e,:h,:s,1,:t)"),
-                {"p": pid, "n": req.display_name, "e": username, "h": passwords.hash(req.password, min_length=8),
+                {"p": pid, "n": initial_display_name, "e": username, "h": passwords.hash(req.password, min_length=8),
                  "s": generate_totp_secret(), "t": utcnow()})
-        provision_principal(pid, req.display_name)
+        provision_principal(pid, initial_display_name)
         return {"status": "registered", "principal_id": pid}
 
     @app.post("/v1/auth/test-login")
