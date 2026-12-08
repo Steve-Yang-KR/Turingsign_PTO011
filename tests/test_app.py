@@ -152,3 +152,27 @@ def test_eight_character_password_without_approval(tmp_path, monkeypatch):
     created = c.post("/v1/auth/test-signup", json={**short,"password":"abcdefgh"})
     assert created.status_code == 200, created.text
     assert c.post("/v1/auth/test-login", json={"username":"p@example.com","password":"LongEnoughPassword!"}).status_code == 401
+
+
+def test_display_name_admin_control(tmp_path, monkeypatch):
+    monkeypatch.setenv("PTO_ENABLE_TEST_SIGNUP", "1")
+    c, app = client(tmp_path)
+    admin_secret = activate(c, app)
+    signup = c.post("/v1/auth/test-signup", json={
+        "username":"nameduser@example.com", "password":"password123",
+        "display_name":"User Controlled Name"
+    })
+    assert signup.status_code == 200, signup.text
+    pid = signup.json()["principal_id"]
+    row = app.state.db.one("SELECT display_name FROM principals WHERE principal_id=:p", {"p":pid})
+    assert row["display_name"] == "Pending administrator assignment"
+    endpoint = f"/v1/admin/principals/{pid}/display-name"
+    invalid = c.post(endpoint, json={"display_name":"Administrator Selected","totp_code":"bad"})
+    assert invalid.status_code == 403
+    updated = c.post(endpoint, json={"display_name":"Administrator Selected","totp_code":totp_now(admin_secret)})
+    assert updated.status_code == 200, updated.text
+    assert app.state.db.one("SELECT display_name FROM principals WHERE principal_id=:p", {"p":pid})["display_name"] == "Administrator Selected"
+    assert c.post("/v1/admin/principals/principal-001/display-name",json={"display_name":"Changed Admin","totp_code":totp_now(admin_secret)}).status_code == 403
+    c.post("/v1/auth/test-login", json={"username":"nameduser@example.com","password":"password123"})
+    assert c.post(endpoint,json={"display_name":"Unauthorized Name","totp_code":totp_now(admin_secret)}).status_code == 403
+    assert app.state.db.one("SELECT display_name FROM principals WHERE principal_id=:p", {"p":pid})["display_name"] == "Administrator Selected"
