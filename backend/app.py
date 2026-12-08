@@ -384,6 +384,11 @@ def create_app(database_url: Optional[str] = None, data_dir: Optional[Path] = No
     def root():
         return FileResponse(FRONTEND / "index.html")
 
+    @app.get("/admin")
+    @app.get("/admin/")
+    def admin_page():
+        return FileResponse(FRONTEND / "index.html")
+
     @app.get("/healthz")
     def healthz():
         return {"status": "ok", "version": "0.1.1", "environment": os.getenv("ENVIRONMENT", "US-CA-ALPHA")}
