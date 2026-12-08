@@ -78,7 +78,7 @@ async function resumeInvite(){try{const d=await api('/v1/principals/register/res
 async function confirmInvite(){try{await api('/v1/principals/register/confirm',{method:'POST',body:JSON.stringify({token:$('inviteToken').value,code:$('inviteCode').value})});$('inviteRegister').classList.add('hide');$('inviteOut').textContent='Activated';$('lPassword').value='';$('inviteMfa').classList.add('hide');$('inviteQr').removeAttribute('src');$('inviteSecret').value='';$('inviteToken').value='';await boot()}catch(e){$('inviteOut').textContent=e.message}}
 async function boot(){
   const s=await api('/v1/status');
-  const onAdminRoute=window.location.pathname.replace(/\\/$/,'')==='/admin';
+  const onAdminRoute=['/admin','/admin/'].includes(window.location.pathname);
   const isAdmin=s.authenticated&&s.principal?.principal_id==='principal-001';
   if(s.authenticated&&((isAdmin&&!onAdminRoute)||(!isAdmin&&onAdminRoute))){
     window.location.replace(isAdmin?'/admin':'/');
